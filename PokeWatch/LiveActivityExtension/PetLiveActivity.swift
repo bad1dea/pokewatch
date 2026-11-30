@@ -24,7 +24,7 @@ struct PetLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let b = s.battle {
-                        BattleScene(state: s, battle: b, sprite: 40)
+                        BattleScene(state: s, battle: b, sprite: 34)
                     } else {
                         VStack(spacing: 8) {
                             WalkStrip(state: s, height: 46)
@@ -68,7 +68,7 @@ struct ActivityContentView: View {
             }
             .padding(.horizontal, 6)
         } else if let b = state.battle {
-            BattleScene(state: state, battle: b, sprite: 52)
+            BattleScene(state: state, battle: b, sprite: 42)
                 .padding(10)
         } else {
             VStack(alignment: .leading, spacing: 8) {

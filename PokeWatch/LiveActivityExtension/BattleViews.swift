@@ -8,14 +8,20 @@ private enum GBA {
     static let ink = Color(red: 0.16, green: 0.16, blue: 0.16)
     static let text = Color(red: 0.16, green: 0.22, blue: 0.33)
     static let textEdge = Color(red: 0.85, green: 0.69, blue: 0.31)
-    static let platform = Color(red: 0.36, green: 0.55, blue: 0.33)
+    static let platform = Color(red: 0.42, green: 0.71, blue: 0.33)
+    static let platformEdge = Color(red: 0.80, green: 0.66, blue: 0.33)
+    static let fight = Color(red: 0.96, green: 0.62, blue: 0.66)
+    static let bag = Color(red: 0.89, green: 0.62, blue: 0.22)
+    static let ball = Color(red: 0.42, green: 0.74, blue: 0.40)
+    static let run = Color(red: 0.36, green: 0.62, blue: 0.86)
     static func hp(_ fraction: Double) -> Color {
         fraction > 0.5 ? Color(red: 0.44, green: 0.97, blue: 0.66)
             : fraction > 0.2 ? Color(red: 0.97, green: 0.88, blue: 0.22) : Color(red: 0.97, green: 0.35, blue: 0.22)
     }
 }
 
-/// A wild battle: your Pokémon and its HP box facing the wild one and its box, the text box, then the commands.
+/// A wild battle laid out like the Game Boy Advance: the wild Pokémon top right on its grass with its box beside it,
+/// yours bottom left with its box beside it, then the text box beside the 2x2 commands.
 /// Everything moves on its own except what the turns change (HP bars slide, hits spark, the ball drops).
 struct BattleScene: View {
     let state: PetActivityAttributes.ContentState
@@ -24,49 +30,61 @@ struct BattleScene: View {
     var sprite: CGFloat
 
     var body: some View {
-        VStack(spacing: 5) {
-            HStack(alignment: .bottom, spacing: 4) {
-                Fighter(size: sprite, hit: battle.phase == .busy && !battle.foeTookHit ? battle.hits : nil) {
-                    if battle.phase == .lost {
-                        Color.clear.frame(width: sprite, height: sprite)
-                    } else {
-                        LivePet(state: state, size: sprite)
+        VStack(spacing: 4) {
+            // The field, on a diagonal: wild one and its box top right, yours and its box bottom left.
+            // The rows overlap in height but never in width, so nothing covers anything.
+            // It stays black: the sprite fonts draw on black cels (that is what hides the other frames).
+            VStack(spacing: -sprite * 0.55) {
+                HStack(alignment: .center, spacing: 4) {
+                    Spacer(minLength: 0)
+                    HPBox(name: battle.foeName, level: battle.foeLevel, hp: battle.foeHP, max: battle.foeMax, numbers: false)
+                    Fighter(size: sprite, hit: battle.phase == .busy && battle.foeTookHit ? battle.hits : nil) {
+                        if battle.ball || battle.phase == .caught {
+                            PokeBall(size: sprite * 0.42, caught: battle.phase == .caught)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        } else if battle.phase == .won {
+                            Color.clear.frame(width: sprite, height: sprite)  // fainted
+                        } else {
+                            FoeSprite(battle: battle, size: sprite)
+                        }
                     }
+                    .padding(.trailing, 6)
                 }
-                HPBox(name: state.name, level: battle.myLevel, hp: battle.myHP, max: battle.myMax, numbers: true)
-                Spacer(minLength: 2)
-                HPBox(name: battle.foeName, level: battle.foeLevel, hp: battle.foeHP, max: battle.foeMax, numbers: false)
-                Fighter(size: sprite, hit: battle.phase == .busy && battle.foeTookHit ? battle.hits : nil) {
-                    if battle.ball || battle.phase == .caught {
-                        PokeBall(size: sprite * 0.42, caught: battle.phase == .caught)
-                            .frame(height: sprite, alignment: .bottom)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    } else if battle.phase == .won {
-                        Color.clear.frame(width: sprite, height: sprite)  // fainted
-                    } else {
-                        FoeSprite(battle: battle, size: sprite)
+                HStack(alignment: .center, spacing: 4) {
+                    Fighter(size: sprite, hit: battle.phase == .busy && !battle.foeTookHit ? battle.hits : nil) {
+                        if battle.phase == .lost {
+                            Color.clear.frame(width: sprite, height: sprite)
+                        } else {
+                            LivePet(state: state, size: sprite)
+                        }
                     }
+                    .padding(.leading, 6)
+                    HPBox(name: state.name, level: battle.myLevel, hp: battle.myHP, max: battle.myMax, numbers: true)
+                    Spacer(minLength: 0)
                 }
             }
 
-            Text(battle.text)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 6).fill(GBA.text))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(GBA.textEdge, lineWidth: 2))
-                .contentTransition(.opacity)
-
-            Commands(battle: battle)
-                .padding(.horizontal, 8)  // clear of the island's rounded corners
+            HStack(spacing: 4) {
+                Text(battle.text)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(GBA.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.horizontal, 7)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(.white))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(GBA.textEdge, lineWidth: 2))
+                    .contentTransition(.opacity)
+                Commands(battle: battle)
+                    .frame(width: 128)
+            }
+            .frame(height: 40)
+            .padding(.horizontal, 6)  // clear of the island's rounded corners
         }
     }
 }
 
-/// A sprite on its grass platform, with a spark when it takes a hit
+/// A sprite standing on its grass platform: the platform underneath, the sprite over it, the spark over both
 private struct Fighter<Content: View>: View {
     var size: CGFloat
     /// The hit counter while this side is taking a hit (nil otherwise)
@@ -74,21 +92,25 @@ private struct Fighter<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: -size * 0.12) {
+        ZStack(alignment: .bottom) {
+            Ellipse().fill(GBA.platform)
+                .overlay(Ellipse().stroke(GBA.platformEdge, lineWidth: 1.5))
+                .frame(width: size * 1.3, height: size * 0.26)
             content
                 .frame(minWidth: size, minHeight: size, alignment: .bottom)
-                .overlay(alignment: .center) {
-                    if let hit {
-                        Image(systemName: "burst.fill")
-                            .font(.system(size: size * 0.45, weight: .black))
-                            .foregroundStyle(.yellow)
-                            .shadow(color: .orange, radius: 1)
-                            .id(hit)
-                            .transition(.scale(scale: 0.2).combined(with: .opacity))
-                    }
-                }
-            Ellipse().fill(GBA.platform).frame(width: size * 1.25, height: size * 0.2)
+                .padding(.bottom, size * 0.13)
+            if let hit {
+                Image(systemName: "burst.fill")
+                    .font(.system(size: size * 0.45, weight: .black))
+                    .foregroundStyle(.yellow)
+                    .shadow(color: .orange, radius: 1)
+                    .frame(height: size, alignment: .center)
+                    .padding(.bottom, size * 0.13)
+                    .id(hit)
+                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+            }
         }
+        .frame(width: size * 1.3)
     }
 }
 
@@ -148,31 +170,36 @@ private struct HPBox: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .frame(width: 96)
+        .frame(width: 92)
         .background(RoundedRectangle(cornerRadius: 6).fill(GBA.box))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(GBA.boxEdge, lineWidth: 1.5))
     }
 }
 
-/// FIGHT / BAG / BALL / RUN, or AGAIN / DONE once it's over
+/// FIGHT / BAG over BALL / RUN in their Game Boy colours, or AGAIN over DONE once it's over
 private struct Commands: View {
     let battle: BattleState
 
     var body: some View {
-        let items: [(PetAction, String)] = battle.over
-            ? [(.battle, "AGAIN"), (.run, "DONE")]
-            : [(.fight, "FIGHT"), (.bag, "BAG"), (.ball, "BALL"), (.run, "RUN")]
-        HStack(spacing: 5) {
-            ForEach(items, id: \.0) { action, label in
-                Button(intent: PetActionIntent(action)) {
-                    Text(label)
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .foregroundStyle(GBA.ink)
-                        .frame(maxWidth: .infinity, minHeight: 26)
+        let rows: [[(PetAction, String, Color)]] = battle.over
+            ? [[(.battle, "AGAIN", GBA.fight)], [(.run, "DONE", GBA.run)]]
+            : [[(.fight, "FIGHT", GBA.fight), (.bag, "BAG", GBA.bag)], [(.ball, "BALL", GBA.ball), (.run, "RUN", GBA.run)]]
+        VStack(spacing: 4) {
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 4) {
+                    ForEach(rows[r], id: \.0) { action, label, colour in
+                        Button(intent: PetActionIntent(action)) {
+                            Text(label)
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .shadow(color: GBA.ink.opacity(0.6), radius: 0, x: 1, y: 1)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(colour))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(GBA.ink.opacity(0.5), lineWidth: 1))
+                    }
                 }
-                .buttonStyle(.plain)
-                .background(RoundedRectangle(cornerRadius: 5).fill(GBA.box))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(GBA.boxEdge, lineWidth: 1))
             }
         }
         .opacity(battle.phase == .busy ? 0.5 : 1)
