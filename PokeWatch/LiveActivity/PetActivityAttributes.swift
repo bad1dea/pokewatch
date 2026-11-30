@@ -21,6 +21,14 @@ struct PetActivityAttributes: ActivityAttributes {
         var energy: Int = 80
         /// A symbol over its head after you do something (heart, food, ball), empty for none
         var reaction: String = ""
+        /// Start of the sprite timer: the system ticks it every second and the sprite font turns ticks into steps
+        var anchor = Date()
+        /// Fed until hungry: a ring the system drains by itself
+        var fedAt: Date?
+        var hungryAt: Date?
+        /// Asleep from…until: the same, for a nap
+        var napFrom: Date?
+        var napUntil: Date?
     }
 
     var dexLabel: String

@@ -11,13 +11,13 @@ struct PetLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PetActivityAttributes.self) { context in
             LockScreenPet(state: context.state, dex: context.attributes.dexLabel)
-                .activityBackgroundTint(Color.black.opacity(0.85))
+                .activityBackgroundTint(.black)  // solid: the sprite cels are opaque black
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PetSprite(state: s, size: 44).padding(.leading, 4)
+                    LivePet(state: s, size: 44).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(context.attributes.dexLabel)
@@ -27,7 +27,7 @@ struct PetLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(s.name).font(.headline)
-                        if !s.line.isEmpty { Text(s.line).font(.caption).foregroundStyle(.secondary) }
+                        StatusLine(state: s).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -37,12 +37,11 @@ struct PetLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                PetSprite(state: s, size: 22)
+                LivePet(state: s, size: 22)
             } compactTrailing: {
-                Image(systemName: s.sleeping ? "moon.zzz.fill" : "sparkles")
-                    .foregroundStyle(s.sleeping ? .indigo : .yellow)
+                CareRing(state: s, size: 22)
             } minimal: {
-                PetSprite(state: s, size: 20)
+                LivePet(state: s, size: 20)
             }
             .keylineTint(.yellow)
         }
@@ -78,6 +77,19 @@ struct WalkStrip: View {
     var height: CGFloat
 
     var body: some View {
+        if !state.sleeping, let font = SpriteFont.font(frames: state.frames, kind: .walk) {
+            ZStack(alignment: .bottom) {
+                TimerSprite(font: font, anchor: state.anchor, height: height)
+                ReactionBadge(symbol: state.reaction, height: height)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+        } else {
+            steppedStrip
+        }
+    }
+
+    private var steppedStrip: some View {
         GeometryReader { geo in
             let travel = max(0, geo.size.width - height)
             ZStack(alignment: .bottomLeading) {
@@ -110,13 +122,11 @@ struct LockScreenPet: View {
             HStack {
                 Text(state.name).font(.headline)
                 Spacer()
-                if state.sleeping { Image(systemName: "moon.zzz.fill").foregroundStyle(.indigo) }
+                CareRing(state: state, size: 24)
                 Text(dex).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             }
             WalkStrip(state: state, height: 48)
-            if !state.line.isEmpty {
-                Text(state.line).font(.caption).foregroundStyle(.secondary)
-            }
+            StatusLine(state: state).font(.caption).foregroundStyle(.secondary)
             CareRow(state: state)
         }
         .padding(14)
@@ -162,6 +172,108 @@ struct Meter: View {
                 }
             }
             .frame(width: 26, height: 4)
+        }
+    }
+}
+
+/// A system timer drawn in the sprite font (see `SpriteFont`): the system redraws it every second and the digit on
+/// top is the next cel, so the Pokémon keeps moving with the app closed. Started ten hours back so the timer always
+/// has six digits ("1h:mm:ss") and the seconds digit is the one drawn last. No clipping, masks or truncation: the
+/// system hides a live timer that is clipped or does not fit.
+struct TimerSprite: View {
+    let font: SpriteFont.Built
+    let anchor: Date
+    var height: CGFloat
+
+    var body: some View {
+        Text(anchor.addingTimeInterval(-10 * 3600), style: .timer)
+            .font(.custom(font.postScriptName, fixedSize: height))
+            .lineLimit(1)
+            .frame(width: height * font.aspect, height: height, alignment: .leading)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The Pokémon itself: stepping and turning round while awake, still (and dimmed) while asleep
+struct LivePet: View {
+    let state: PetActivityAttributes.ContentState
+    var size: CGFloat
+
+    var body: some View {
+        if !state.sleeping, state.reaction.isEmpty, let font = SpriteFont.font(frames: state.frames, kind: .bob) {
+            TimerSprite(font: font, anchor: state.anchor, height: size)
+                .frame(width: size, height: size)
+        } else {
+            PetSprite(state: state, size: size)
+                .overlay(alignment: .topTrailing) {
+                    if state.sleeping {
+                        Image(systemName: "zzz")
+                            .font(.system(size: size * 0.35, weight: .bold))
+                            .foregroundStyle(.indigo)
+                            .offset(x: size * 0.2, y: -size * 0.15)
+                    }
+                }
+        }
+    }
+}
+
+/// A ring the system drains by itself: the nap running out while asleep, fullness while awake
+struct CareRing: View {
+    let state: PetActivityAttributes.ContentState
+    var size: CGFloat
+
+    var body: some View {
+        Group {
+            if !state.reaction.isEmpty {
+                Image(systemName: state.reaction).foregroundStyle(.pink)
+            } else if state.sleeping, let from = state.napFrom, let until = state.napUntil, until > from {
+                ProgressView(timerInterval: from...until, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    Image(systemName: "moon.zzz.fill").font(.system(size: size * 0.42)).foregroundStyle(.indigo)
+                }
+                .progressViewStyle(.circular)
+                .tint(.indigo)
+            } else if let from = state.fedAt, let until = state.hungryAt, until > Date(), until > from {
+                ProgressView(timerInterval: from...until, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    Image(systemName: "fork.knife").font(.system(size: size * 0.4)).foregroundStyle(.orange)
+                }
+                .progressViewStyle(.circular)
+                .tint(.orange)
+            } else {
+                Image(systemName: "fork.knife.circle.fill").foregroundStyle(.orange)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// The line under the name, with a live countdown when there is one to show
+struct StatusLine: View {
+    let state: PetActivityAttributes.ContentState
+
+    var body: some View {
+        if state.sleeping, let until = state.napUntil, until > Date() {
+            Text("Napping · wakes in \(Text(timerInterval: Date()...until, countsDown: true))")
+        } else if !state.line.isEmpty {
+            Text(state.line)
+        }
+    }
+}
+
+struct ReactionBadge: View {
+    let symbol: String
+    var height: CGFloat
+
+    var body: some View {
+        if !symbol.isEmpty {
+            Image(systemName: symbol)
+                .font(.system(size: height * 0.45, weight: .bold))
+                .foregroundStyle(.pink)
+                .offset(y: -height * 0.55)
+                .transition(.scale.combined(with: .opacity))
         }
     }
 }

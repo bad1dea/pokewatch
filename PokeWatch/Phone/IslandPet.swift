@@ -76,6 +76,25 @@ struct PetCare {
         return hour >= 22 || hour < 7
     }
 
+    /// When it was last fed and when it turns hungry (fullness under 25)
+    static var hungerWindow: (from: Date, until: Date) {
+        let fed = Date().addingTimeInterval(-hours(since: "careFed", default: 3) * 3600)
+        return (fed, fed.addingTimeInterval(75.0 / 12 * 3600))
+    }
+    /// The current nap, put to bed by hand or the night (nil when awake)
+    static var napWindow: (from: Date, until: Date)? {
+        guard sleeping else { return nil }
+        if let until = d.object(forKey: "careNapUntil") as? Double, until > Date().timeIntervalSince1970 {
+            let end = Date(timeIntervalSince1970: until)
+            return (end.addingTimeInterval(-2 * 3600), end)
+        }
+        let cal = Calendar.current
+        let now = Date()
+        let start = cal.date(bySettingHour: 22, minute: 0, second: 0, of: cal.component(.hour, from: now) < 7 ? now.addingTimeInterval(-86400) : now)!
+        let end = cal.date(bySettingHour: 7, minute: 0, second: 0, of: start.addingTimeInterval(86400))!
+        return (start, end)
+    }
+
     static func feed() { stamp("careFed") }
     static func pet() { stamp("carePet") }
     static func play() {
@@ -178,6 +197,12 @@ final class IslandPet {
         state?.full = PetCare.full
         state?.happy = PetCare.happy
         state?.energy = PetCare.energy
+        let hunger = PetCare.hungerWindow
+        state?.fedAt = hunger.from
+        state?.hungryAt = hunger.until
+        let nap = PetCare.napWindow
+        state?.napFrom = nap?.from
+        state?.napUntil = nap?.until
         if Date() > reactionUntil { reaction = "" }
         state?.reaction = reaction
     }
@@ -236,6 +261,8 @@ final class IslandPet {
         s.happy = state?.happy ?? s.happy
         s.energy = state?.energy ?? s.energy
         s.reaction = state?.reaction ?? ""
+        s.fedAt = state?.fedAt; s.hungryAt = state?.hungryAt
+        s.napFrom = state?.napFrom; s.napUntil = state?.napUntil
         if s.sleeping {
             s.line = "Napping"
         } else if !s.reaction.isEmpty {
