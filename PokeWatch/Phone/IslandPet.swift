@@ -145,7 +145,9 @@ final class IslandPet {
                 Task { @MainActor in IslandPet.shared.step() }
             }
         } else {
-            state?.line = state?.sleeping == true ? "Napping" : "Waiting for you"
+            // Read first: `state?.line = <reads state>` overlaps two accesses to `state` and aborts at runtime
+            let line = state?.sleeping == true ? "Napping" : "Waiting for you"
+            state?.line = line
             push()
         }
     }
