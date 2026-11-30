@@ -1,0 +1,26 @@
+name: TestFlight reports
+
+# Fetches tester crash reports and feedback into a short-lived artifact (nothing is printed to the log).
+on:
+  workflow_dispatch:
+
+jobs:
+  reports:
+    runs-on: ubuntu-24.04
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/fastlane/Gemfile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec fastlane reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: build/reports
+          retention-days: 1

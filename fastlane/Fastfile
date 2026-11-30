@@ -185,4 +185,34 @@ platform :ios do
     asc_login
     hand_to_testers(build_no)
   end
+
+  desc "TestFlight crash reports and feedback screenshots -> build/reports (artifact only, nothing in the log)"
+  lane :reports do
+    require "net/http"
+    require "fileutils"
+    asc_login
+    out = File.join(ROOT, "build", "reports")
+    FileUtils.mkdir_p(out)
+    app = Spaceship::ConnectAPI::App.find(APP_ID)
+    c = Spaceship::ConnectAPI.client.test_flight_request_client
+    crashes = c.get("v1/apps/#{app.id}/betaFeedbackCrashSubmissions", { limit: 10, sort: "-createdDate" }).body["data"] || []
+    crashes.each do |sub|
+      a = sub["attributes"] || {}
+      log = (c.get("v1/betaFeedbackCrashSubmissions/#{sub['id']}/crashLog").body.dig("data", "attributes", "logText") rescue nil)
+      head = "date=#{a['createdDate']} device=#{a['deviceModel']} os=#{a['osVersion']} build=#{a['buildBundleId']} comment=#{a['comment'].inspect}\n\n"
+      File.write(File.join(out, "crash-#{a['createdDate']}-#{sub['id'][0, 8]}.txt"), head + (log || "(no log text)"))
+    end
+    shots = c.get("v1/apps/#{app.id}/betaFeedbackScreenshotSubmissions", { limit: 10, sort: "-createdDate" }).body["data"] || []
+    shots.each do |sub|
+      a = sub["attributes"] || {}
+      File.write(File.join(out, "feedback-#{a['createdDate']}-#{sub['id'][0, 8]}.txt"),
+                 "device=#{a['deviceModel']} os=#{a['osVersion']} build=#{a['buildBundleId']}\n#{a['comment']}\n")
+      (a["screenshots"] || []).each_with_index do |shot, i|
+        next unless shot["url"]
+        File.binwrite(File.join(out, "feedback-#{a['createdDate']}-#{sub['id'][0, 8]}-#{i}.png"), Net::HTTP.get(URI(shot["url"])))
+      end
+    end
+    UI.message("#{crashes.size} crash reports, #{shots.size} feedback submissions")
+  end
+
 end
