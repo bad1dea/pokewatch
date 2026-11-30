@@ -1,3 +1,4 @@
+import Compression
 import CoreGraphics
 import CoreText
 import Foundation
@@ -5,53 +6,66 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Animation without the app running. A Live Activity only changes when the app sends an update, but the system
-/// redraws a timer (`Text(date, style: .timer)`) every second by itself. So the extension builds a tiny colour
-/// bitmap font (an `sbix` font, like emoji) whose digits 0…9 are sprite cels, registers it from a file (the system
-/// draws the activity in another process and only finds fonts that way), and shows a timer in that font. The
-/// glyphs take no width and the cels are opaque, so only the seconds digit shows: every second the Pokémon steps.
+/// redraws a timer (`Text(date, style: .timer)`) every second by itself. So each Pokémon gets a tiny colour bitmap
+/// font (an `sbix` font, like emoji) whose digits 0…9 are sprite cels, and the activity shows a timer in that font.
+/// The glyphs take no width and the cels are opaque, so only the seconds digit shows: every second it steps.
+///
+/// The system draws the activity in another process, which finds a font only by its file, and on a phone it can't
+/// read the extension's own storage, only its bundle. So the fonts are made at build time (`Scripts/IslandFonts`)
+/// and shipped in the extension as `IslandFonts/<style>_<id>_<variant>-<kind>.ttf`. A font that can't be loaded
+/// blanks the whole region it sits in, so the extension only ever uses those bundled files.
 enum SpriteFont {
-    enum Kind: String {
-        /// One cel the size of the sprite: steps (or bobs) on the spot, turning round every five seconds
+    enum Kind: String, CaseIterable {
+        /// One cel the size of the sprite: steps on the spot, turning round every five seconds. (A walking strip
+        /// font was tried too; opaque strips for every Pokémon came to hundreds of MB.)
         case bob
-        /// A strip `walkCells` sprites wide: the sprite walks to the right end and back over ten seconds
-        case walk
     }
-
-    static let formatVersion = 4
-    /// Strip width in sprite heights for `.walk`
-    static let walkCells = 6
-    /// Where the sprite stands on the strip for each second digit, and which way it faces
-    static let walkPath: [(x: Double, left: Bool)] = [
-        (0, false), (0.2, false), (0.4, false), (0.6, false), (0.8, false),
-        (1, true), (0.8, true), (0.6, true), (0.4, true), (0.2, true),
-    ]
 
     struct Built {
         let postScriptName: String
-        /// Cel width over height, to size the clip
+        /// Cel width over height, to size the frame
         let aspect: CGFloat
+    }
+
+    static let folder = "IslandFonts"
+
+    /// `gen3/pikachu/normal` → `gen3_pikachu_normal-bob.ttf`
+    static func fileName(key: String, kind: Kind) -> String {
+        "\(key.replacingOccurrences(of: "/", with: "_"))-\(kind.rawValue).ttf"
+    }
+
+    static func postScriptName(key: String, kind: Kind) -> String {
+        let safe = key.map { $0.isLetter || $0.isNumber || $0 == "-" ? String($0) : "_" }.joined()
+        return String("PWI\(kind.rawValue)_\(safe)".prefix(63))
     }
 
     nonisolated(unsafe) private static var cache: [String: Built] = [:]
     private static let lock = NSLock()
 
-    /// The registered font for these frames, built and registered on first use (nil if anything fails)
-    static func font(frames: [Data], kind: Kind) -> Built? {
-        let images = frames.compactMap { data -> CGImage? in
-            guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateImageAtIndex(src, 0, nil)
-        }
-        guard let first = images.first, first.width > 0, first.height > 0 else { return nil }
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for d in frames { for b in d { hash = (hash ^ UInt64(b)) &* 0x100_0000_01b3 } }
-        // The format version is part of the name: the file is cached by name, so a new layout needs a new one
-        let name = "PWSprite\(formatVersion)\(kind.rawValue)\(String(hash, radix: 16))"
-
+    /// The bundled font for a sprite key, registered on first use; nil when it isn't shipped
+    static func bundled(key: String, kind: Kind, bundle: Bundle = .main) -> Built? {
+        let file = fileName(key: key, kind: kind)
         lock.lock(); defer { lock.unlock() }
-        if let built = cache[name] { return built }
+        if let built = cache[file] { return built }
+        guard let url = bundle.resourceURL?.appendingPathComponent(folder).appendingPathComponent(file),
+              let provider = CGDataProvider(url: url as CFURL), let cg = CGFont(provider) else { return nil }
+        var error: Unmanaged<CFError>?
+        if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
+            let code = (error?.takeRetainedValue()).map { CFErrorGetCode($0) } ?? 0
+            if code != CTFontManagerError.alreadyRegistered.rawValue { return nil }
+        }
+        let box = cg.fontBBox
+        guard let name = cg.postScriptName as String?, box.height > 0 else { return nil }
+        let built = Built(postScriptName: name, aspect: box.width / box.height)
+        cache[file] = built
+        return built
+    }
 
-        // Whole-pixel upscale so the system's smoothing has nothing to blur when it shrinks the glyph
-        let scale = max(1, 96 / first.height)
+    /// The font file for these frames (one or two cels of the sprite), as the build tool writes it
+    static func build(frames images: [CGImage], kind: Kind, name: String) -> Data? {
+        guard let first = images.first, first.width > 0, first.height > 0 else { return nil }
+        // Native size: the fonts ship with the app for every Pokémon, so they stay small
+        let scale = 1
         let w = first.width * scale, h = first.height * scale
         let cels: [CGImage]
         let cellW: Int
@@ -66,42 +80,11 @@ enum SpriteFont {
                     blit(ctx, img, x: 0, y: up, w: w, h: h, flip: d >= 5)
                 }
             }
-        case .walk:
-            cellW = h * walkCells
-            cels = (0..<10).compactMap { d in
-                let img = images[d % images.count]
-                let spot = walkPath[d]
-                let x = Int((Double(cellW - w) * spot.x).rounded())
-                return draw(width: cellW, height: h) { ctx in
-                    // The path it walks along, baked into the cel (anything behind an opaque cel is hidden)
-                    ctx.setFillColor(CGColor(red: 0.12, green: 0.12, blue: 0.12, alpha: 1))
-                    ctx.fill(CGRect(x: 0, y: 0, width: cellW, height: max(2, scale * 2)))
-                    blit(ctx, img, x: x, y: 0, w: w, h: h, flip: spot.left)
-                }
-            }
         }
         guard cels.count == 10 else { return nil }
         let pngs = cels.compactMap(png)
         guard pngs.count == 10 else { return nil }
-        let cellH = cels[0].height
-        let data = SbixWriter.font(name: name, cellWidth: cellW, cellHeight: cellH, digitPNGs: pngs)
-
-        // Registered from a file, not from memory: the system draws the activity in another process and looks
-        // the font up by its file
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SpriteFonts", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("\(name).ttf")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
-        }
-        var error: Unmanaged<CFError>?
-        if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
-            let code = (error?.takeRetainedValue()).map { CFErrorGetCode($0) } ?? 0
-            if code != CTFontManagerError.alreadyRegistered.rawValue { return nil }
-        }
-        let built = Built(postScriptName: name, aspect: CGFloat(cellW) / CGFloat(cellH))
-        cache[name] = built
-        return built
+        return SbixWriter.font(name: name, cellWidth: cellW, cellHeight: cels[0].height, digitPNGs: pngs)
     }
 
     private static func draw(width: Int, height: Int, _ body: (CGContext) -> Void) -> CGImage? {
@@ -129,6 +112,7 @@ enum SpriteFont {
     }
 
     private static func png(_ image: CGImage) -> Data? {
+        if let small = IndexedPNG.encode(image) { return small }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, image, nil)
@@ -228,7 +212,12 @@ enum SbixWriter {
         var glyphData: [Data] = []
         for g in 0..<glyphCount {
             if (2...11).contains(g) {
-                var gd = Out(); gd.u16(0); gd.u16(0); gd.tag("png "); gd.bytes(digitPNGs[g - 2])
+                var gd = Out(); gd.u16(0); gd.u16(0)
+                if let same = digitPNGs[..<(g - 2)].firstIndex(of: digitPNGs[g - 2]) {
+                    gd.tag("dupe"); gd.u16(same + 2)  // the same cel as an earlier digit: stored once
+                } else {
+                    gd.tag("png "); gd.bytes(digitPNGs[g - 2])
+                }
                 glyphData.append(gd.d)
             } else {
                 glyphData.append(Data())
@@ -281,5 +270,81 @@ enum SbixWriter {
         let adjust = 0xB1B0_AFBA &- checksum(font)
         for (i, s) in [24, 16, 8, 0].enumerated() { font[headOffset + 8 + i] = UInt8((adjust >> UInt32(s)) & 0xff) }
         return font
+    }
+}
+
+/// A paletted PNG for an opaque image of at most 256 colours (sprite cels): about a quarter of the RGBA size.
+enum IndexedPNG {
+    static func encode(_ image: CGImage) -> Data? {
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var palette: [UInt32: UInt8] = [:]
+        var order: [UInt32] = []
+        var raw = [UInt8]()
+        raw.reserveCapacity((w + 1) * h)
+        for y in 0..<h {
+            raw.append(0)  // no filter
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                let c = UInt32(px[i]) << 16 | UInt32(px[i + 1]) << 8 | UInt32(px[i + 2])
+                if let idx = palette[c] {
+                    raw.append(idx)
+                } else {
+                    guard order.count < 256 else { return nil }
+                    palette[c] = UInt8(order.count)
+                    raw.append(UInt8(order.count))
+                    order.append(c)
+                }
+            }
+        }
+        guard let z = zlib(raw) else { return nil }
+        var out = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        var ihdr = Data()
+        ihdr.append(be32(UInt32(w))); ihdr.append(be32(UInt32(h)))
+        ihdr.append(contentsOf: [8, 3, 0, 0, 0])  // 8-bit, paletted
+        chunk(&out, "IHDR", ihdr)
+        chunk(&out, "PLTE", Data(order.flatMap { [UInt8($0 >> 16 & 0xff), UInt8($0 >> 8 & 0xff), UInt8($0 & 0xff)] }))
+        chunk(&out, "IDAT", z)
+        chunk(&out, "IEND", Data())
+        return out
+    }
+
+    private static func be32(_ v: UInt32) -> Data { Data([UInt8(v >> 24), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)]) }
+
+    private static func chunk(_ out: inout Data, _ type: String, _ body: Data) {
+        out.append(be32(UInt32(body.count)))
+        let typed = Data(type.utf8) + body
+        out.append(typed)
+        out.append(be32(crc32(typed)))
+    }
+
+    private static let table: [UInt32] = (0..<256).map { n -> UInt32 in
+        var c = UInt32(n)
+        for _ in 0..<8 { c = c & 1 != 0 ? 0xEDB8_8320 ^ (c >> 1) : c >> 1 }
+        return c
+    }
+
+    private static func crc32(_ d: Data) -> UInt32 {
+        var c: UInt32 = 0xFFFF_FFFF
+        for b in d { c = table[Int((c ^ UInt32(b)) & 0xff)] ^ (c >> 8) }
+        return c ^ 0xFFFF_FFFF
+    }
+
+    /// zlib stream: header, raw deflate (Compression's ZLIB is headerless), Adler-32
+    private static func zlib(_ raw: [UInt8]) -> Data? {
+        let cap = raw.count + 1024
+        var dst = [UInt8](repeating: 0, count: cap)
+        let n = compression_encode_buffer(&dst, cap, raw, raw.count, nil, COMPRESSION_ZLIB)
+        guard n > 0 else { return nil }
+        var a: UInt32 = 1, b: UInt32 = 0
+        for x in raw { a = (a + UInt32(x)) % 65521; b = (b + a) % 65521 }
+        var out = Data([0x78, 0x9C])
+        out.append(contentsOf: dst[0..<n])
+        out.append(be32(b << 16 | a))
+        return out
     }
 }

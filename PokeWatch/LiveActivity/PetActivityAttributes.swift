@@ -21,6 +21,8 @@ struct PetActivityAttributes: ActivityAttributes {
         var energy: Int = 80
         /// A symbol over its head after you do something (heart, food, ball), empty for none
         var reaction: String = ""
+        /// Which bundled sprite font to step with (`gen3/pikachu/normal`), nil to show the still frame
+        var fontKey: String?
         /// Start of the sprite timer: the system ticks it every second and the sprite font turns ticks into steps
         var anchor = Date()
         /// Fed until hungry: a ring the system drains by itself

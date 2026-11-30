@@ -111,11 +111,18 @@ targets:
         PRODUCT_NAME: PokeWatchLiveActivity
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
+        # The sprite-font phase builds a Mac tool and writes into the bundle
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
       configs:
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: PokeWatch LiveActivity AppStore
+    postCompileScripts:
+      # Sprite fonts the Live Activity steps with (see PokeWatch/LiveActivity/SpriteFont.swift)
+      - name: Island sprite fonts
+        script: '"$PROJECT_DIR/Scripts/island-fonts.sh"'
+        basedOnDependencyAnalysis: false
     dependencies:
       - sdk: ActivityKit.framework
       - sdk: WidgetKit.framework

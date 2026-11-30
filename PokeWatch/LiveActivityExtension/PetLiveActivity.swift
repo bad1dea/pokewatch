@@ -77,35 +77,18 @@ struct WalkStrip: View {
     var height: CGFloat
 
     var body: some View {
-        if !state.sleeping, let font = SpriteFont.font(frames: state.frames, kind: .walk) {
-            ZStack(alignment: .bottom) {
-                TimerSprite(font: font, anchor: state.anchor, height: height)
-                ReactionBadge(symbol: state.reaction, height: height)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-        } else {
-            steppedStrip
-        }
-    }
-
-    private var steppedStrip: some View {
         GeometryReader { geo in
             let travel = max(0, geo.size.width - height)
             ZStack(alignment: .bottomLeading) {
                 Capsule().fill(Color.white.opacity(0.08)).frame(height: 3)
-                PetSprite(state: state, size: height)
-                    .overlay(alignment: .top) {
-                        if !state.reaction.isEmpty {
-                            Image(systemName: state.reaction)
-                                .font(.system(size: height * 0.32, weight: .bold))
-                                .foregroundStyle(.pink)
-                                .offset(y: -height * 0.38)
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .offset(x: travel * state.position)
-                    .animation(.easeInOut(duration: 2), value: state.position)
+                // Placed by layout, not `.offset`: the live timer inside must not be moved or clipped
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: travel * state.position, height: 1)
+                    LivePet(state: state, size: height)
+                        .overlay(alignment: .top) { ReactionBadge(symbol: state.reaction, height: height) }
+                    Spacer(minLength: 0)
+                }
+                .animation(.easeInOut(duration: 2), value: state.position)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
         }
@@ -200,7 +183,8 @@ struct LivePet: View {
     var size: CGFloat
 
     var body: some View {
-        if !state.sleeping, state.reaction.isEmpty, let font = SpriteFont.font(frames: state.frames, kind: .bob) {
+        if !state.sleeping, state.reaction.isEmpty, let key = state.fontKey,
+           let font = SpriteFont.bundled(key: key, kind: .bob) {
             TimerSprite(font: font, anchor: state.anchor, height: size)
                 .frame(width: size, height: size)
         } else {

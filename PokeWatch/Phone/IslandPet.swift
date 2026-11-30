@@ -34,6 +34,17 @@ enum PetSpriteEncoder {
         return ctx.makeImage()
     }
 
+    /// The bundled sprite font closest to the chosen look (same style first, then the usual fallbacks)
+    static func fontKey(for character: CharacterDefinition, art: ArtChoice) -> String? {
+        guard let dir = Bundle.main.builtInPlugInsURL?
+            .appendingPathComponent("PokeWatchLiveActivity.appex/\(SpriteFont.folder)", isDirectory: true) else { return nil }
+        func key(_ s: SpriteStyle, _ shiny: Bool) -> String { "\(s.rawValue)/\(character.id)/\(shiny ? "shiny" : "normal")" }
+        let found = SpriteFiles.resolve(id: character.id, style: art.style, shiny: art.shiny) { _, s, shiny in
+            FileManager.default.fileExists(atPath: dir.appendingPathComponent(SpriteFont.fileName(key: key(s, shiny), kind: .bob)).path)
+        }
+        return found.map { key($0.0, $0.1) }
+    }
+
     /// One or two frames of the current Pokémon in the chosen style (a step apart, so it looks like walking)
     static func frames(for character: CharacterDefinition, art: ArtChoice) -> [Data] {
         var images: [CGImage] = []
@@ -148,7 +159,8 @@ final class IslandPet {
         if state == nil || key != characterID {
             characterID = key
             state = PetActivityAttributes.ContentState(name: character.name,
-                                                      frames: PetSpriteEncoder.frames(for: character, art: art))
+                                                      frames: PetSpriteEncoder.frames(for: character, art: art),
+                                                      fontKey: PetSpriteEncoder.fontKey(for: character, art: art))
         }
         applyTimeOfDay()
         if activity == nil || activity?.activityState == .ended || activity?.activityState == .dismissed {
