@@ -26,6 +26,28 @@ func modified(_ url: URL) -> Date {
     (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
 }
 
+/// Cuts the empty margin the sheets leave around a sprite (the same box for every frame, so it doesn't jump),
+/// so the font's cel is the Pokémon and fills the height it's drawn at
+func cropToContent(_ frames: [CGImage]) -> [CGImage] {
+    guard let first = frames.first else { return frames }
+    let w = first.width, h = first.height
+    var minX = w, minY = h, maxX = -1, maxY = -1
+    for f in frames {
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return frames }
+        ctx.draw(f, in: CGRect(x: 0, y: 0, width: w, height: h))
+        for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 16 {
+            // Row 0 of the buffer is the top of the image
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+        } }
+    }
+    guard maxX >= minX, maxY >= minY else { return frames }
+    let box = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    return frames.compactMap { $0.cropping(to: box) }
+}
+
 var made = 0, kept = 0, failed = 0
 var bytes = 0
 for style in (try? fm.contentsOfDirectory(atPath: root.path).sorted()) ?? [] {
@@ -57,6 +79,7 @@ for style in (try? fm.contentsOfDirectory(atPath: root.path).sorted()) ?? [] {
             // The same two cels the app sends in the activity (PetSpriteEncoder.frames)
             var frames = [cel(0)].compactMap { $0 }
             if m.frameCount > 2, let mid = cel(m.frameCount / 2) { frames.append(mid) }
+            frames = cropToContent(frames)
             var ok = true
             for (kind, url) in targets {
                 guard let data = SpriteFont.build(frames: frames, kind: kind,

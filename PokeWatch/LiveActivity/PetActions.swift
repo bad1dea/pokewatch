@@ -4,10 +4,13 @@ import Foundation
 /// What you can do with the Pokémon, from the Live Activity's buttons, the app, or Shortcuts
 enum PetAction: String, AppEnum, Codable, Sendable {
     case feed, pet, play, sleep
+    /// A wild battle: start one, then its four commands
+    case battle, fight, ball, bag, run
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Action"
     static let caseDisplayRepresentations: [PetAction: DisplayRepresentation] = [
         .feed: "Feed", .pet: "Pet", .play: "Play", .sleep: "Sleep or wake",
+        .battle: "Find a wild Pokémon", .fight: "Fight", .ball: "Throw a Poké Ball", .bag: "Use a Potion", .run: "Run",
     ]
 
     var title: String {
@@ -16,6 +19,11 @@ enum PetAction: String, AppEnum, Codable, Sendable {
         case .pet: "Pet"
         case .play: "Play"
         case .sleep: "Sleep"
+        case .battle: "Battle"
+        case .fight: "FIGHT"
+        case .ball: "BALL"
+        case .bag: "BAG"
+        case .run: "RUN"
         }
     }
 
@@ -25,6 +33,11 @@ enum PetAction: String, AppEnum, Codable, Sendable {
         case .pet: "heart.fill"
         case .play: "circle.circle.fill"
         case .sleep: "moon.zzz.fill"
+        case .battle: "bolt.horizontal.fill"
+        case .fight: "burst.fill"
+        case .ball: "circle.circle"
+        case .bag: "cross.vial.fill"
+        case .run: "figure.run"
         }
     }
 }

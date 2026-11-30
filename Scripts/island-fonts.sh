@@ -7,14 +7,14 @@ CACHE="$ROOT/build/island-fonts"
 TOOL="$ROOT/build/island-fonts-tool"
 SRC=("$ROOT/Scripts/IslandFonts/main.swift" "$ROOT/PokeWatch/LiveActivity/SpriteFont.swift")
 mkdir -p "$CACHE"
-stale=0
-[ -x "$TOOL" ] || stale=1
-for f in "${SRC[@]}"; do [ "$f" -nt "$TOOL" ] && stale=1; done
-if [ $stale = 1 ]; then
+# Rebuilt (and every font redone) when the tool's source changes; by content, since copies don't keep file times
+HASH=$(cat "${SRC[@]}" | shasum | cut -c1-16)
+if [ ! -x "$TOOL" ] || [ "$(cat "$TOOL.hash" 2>/dev/null)" != "$HASH" ]; then
   # A Mac tool, built outside the iOS build's environment; fonts from an older tool are redone
   env -i PATH=/usr/bin:/bin HOME="$HOME" DEVELOPER_DIR="${DEVELOPER_DIR:-}" \
     xcrun --sdk macosx swiftc -O "${SRC[@]}" -o "$TOOL.tmp"
   mv "$TOOL.tmp" "$TOOL"
+  echo "$HASH" > "$TOOL.hash"
   rm -rf "$CACHE"; mkdir -p "$CACHE"
 fi
 "$TOOL" "$ROOT/PokeWatch/Resources/Phone/ImportedSprites" "$CACHE"

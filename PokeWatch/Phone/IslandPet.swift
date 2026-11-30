@@ -160,6 +160,7 @@ final class IslandPet {
             characterID = key
             state = PetActivityAttributes.ContentState(name: character.name,
                                                       frames: PetSpriteEncoder.frames(for: character, art: art),
+                                                      petID: character.id, petStyle: art.style.rawValue,
                                                       fontKey: PetSpriteEncoder.fontKey(for: character, art: art))
         }
         applyTimeOfDay()
@@ -224,6 +225,9 @@ final class IslandPet {
         if state == nil { state = (activity ?? Activity<PetActivityAttributes>.activities.first)?.content.state }
         activity = activity ?? Activity<PetActivityAttributes>.activities.first
         switch action {
+        case .battle, .fight, .ball, .bag, .run:
+            await battle(action)
+            return
         case .feed:
             PetCare.feed()
             react("fork.knife", line: ["Yum!", "That was tasty", "Munch munch"].randomElement()!)
@@ -258,6 +262,56 @@ final class IslandPet {
 
     private var pendingLine: String?
 
+    /// A wild battle: `.battle` starts one (or another once it's over), the four commands play a turn, and `.run`
+    /// on a finished battle closes it. A turn shows its screens a moment apart, so you see each move land.
+    private func battle(_ action: PetAction) async {
+        guard let s = state else { return }
+        let me = IslandBattle.fighter(s.petID.isEmpty ? "pikachu" : s.petID)
+        let current = s.battle
+
+        func startNew() async {
+            let style = SpriteStyle(rawValue: s.petStyle) ?? .default
+            guard let wild = IslandBattle.wild(style: style, avoiding: me.id) else { return }
+            let font = PetSpriteEncoder.fontKey(for: wild, art: ArtChoice(style: style, shiny: Int.random(in: 0..<64) == 0))
+            state?.battle = IslandBattle.start(me: me, foe: IslandBattle.fighter(wild.id), foeFont: font)
+            await send()
+        }
+
+        switch action {
+        case .battle:
+            if current == nil || current?.over == true { await startNew() }
+            return
+        case .run where current?.over == true:
+            state?.battle = nil
+            await send()
+            return
+        default:
+            break
+        }
+        guard let b = current, !b.over, b.phase != .busy else { return }
+        let screens = IslandBattle.turn(action, b, me: me, foe: IslandBattle.fighter(b.foeID))
+        for (i, screen) in screens.enumerated() {
+            if i > 0 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+            state?.battle = screen
+            await send()
+        }
+        guard let last = screens.last, last.over else { return }
+        if last.phase == .won || last.phase == .caught { PetCare.play() }
+        applyTimeOfDay()
+        // Leave the result up for a bit, then go back to the pet (unless a new battle started meanwhile)
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        if state?.battle == last {
+            state?.battle = nil
+            await send()
+        }
+    }
+
+    /// Like `push`, but waits for the update, so a turn's screens arrive in order
+    private func send() async {
+        guard let activity, let state else { return }
+        await activity.update(ActivityContent(state: state, staleDate: nil))
+    }
+
     private func react(_ symbol: String, line: String) {
         reaction = symbol
         reactionUntil = Date().addingTimeInterval(3.5)
@@ -275,6 +329,8 @@ final class IslandPet {
         s.reaction = state?.reaction ?? ""
         s.fedAt = state?.fedAt; s.hungryAt = state?.hungryAt
         s.napFrom = state?.napFrom; s.napUntil = state?.napUntil
+        s.battle = state?.battle
+        if s.battle != nil { state = s; return }  // no wandering mid-battle
         if s.sleeping {
             s.line = "Napping"
         } else if !s.reaction.isEmpty {

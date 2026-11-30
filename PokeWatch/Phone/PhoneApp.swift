@@ -54,6 +54,14 @@ struct PhoneRoot: View {
         .onAppear {
             if let t = model.launch.phoneTab.flatMap(PhoneTab.init(rawValue:)) { tab = t }
             refreshIsland()
+            // Screenshots and tests: start a wild battle in the Live Activity and play one turn
+            if UserDefaults.standard.bool(forKey: "islandBattleDemo") {
+                UserDefaults.standard.removeObject(forKey: "islandBattleDemo")
+                Task {
+                    await IslandPet.shared.handle(.battle)
+                    await IslandPet.shared.handle(.fight)
+                }
+            }
         }
         .onChange(of: scenePhase) { _, _ in refreshIsland() }
         .onChange(of: model.settings.characterID) { _, _ in refreshIsland() }
