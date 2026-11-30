@@ -45,6 +45,17 @@ Settings sync both ways over WatchConnectivity; the newest change wins. Layouts 
 get: tab bar on narrow screens (iPhone Duo front screen, portrait), sidebar on wide ones (Duo unfolded,
 landscape). Built with Xcode 27 in CI so it doesn't run letterboxed on the Duo.
 
+## Dynamic Island and Live Activity
+
+- **Live Activity** (Companion › Dynamic Island): your Pokémon in the Dynamic Island and on the Lock Screen. It walks
+  while the app is open and waits for you when it's closed (iOS ends a Live Activity after eight hours; opening the app
+  starts it again).
+- **Care**: fed, happy and energy meters wear off over time. **Feed**, **Pet**, **Play** and **Sleep** buttons work right in
+  the expanded island and on the Lock Screen, without opening the app; it reacts and says something back. Playing tires
+  it out, sleep brings energy back, and it naps at night unless you wake it.
+- **Walk by the island**: while the app is open, it strolls under the Dynamic Island; tap it to give it a pat.
+- The sprite travels inside each Live Activity update (ActivityKit caps those at 4 KB), shrunk in whole pixels.
+
 ## Interaction
 
 | Gesture | Action |

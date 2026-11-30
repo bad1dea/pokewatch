@@ -57,6 +57,8 @@ final class SpriteClip: @unchecked Sendable {
         }
     }
 
+    var frameCount: Int { frames.count }
+
     /// Frame index for a playback position in seconds.
     func frameIndex(at seconds: Double) -> Int {
         guard frames.count > 1, let total = ends.last, total > 0 else { return 0 }

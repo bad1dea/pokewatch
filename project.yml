@@ -28,6 +28,7 @@ targets:
     platform: iOS
     sources:
       - PokeWatch/Phone
+      - PokeWatch/LiveActivity
       - PokeWatch/Characters
       - PokeWatch/Resources/Sprites
       - PokeWatch/Components
@@ -66,6 +67,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UIRequiredDeviceCapabilities: [arm64]
         UIUserInterfaceStyle: Dark
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ng.khuo.pokewatch
@@ -85,6 +87,39 @@ targets:
         copy:
           destination: productsDirectory
           subpath: $(CONTENTS_FOLDER_PATH)/Watch
+      - target: PokeWatchLiveActivity
+        embed: true
+
+  # The Pokémon in the Dynamic Island and on the Lock Screen (ActivityKit). The sprite travels inside each update.
+  PokeWatchLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PokeWatch/LiveActivity
+      - PokeWatch/LiveActivityExtension
+    info:
+      path: PokeWatch/LiveActivityExtension/Info.plist
+      properties:
+        CFBundleDisplayName: PokéWatch
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ng.khuo.pokewatch.liveactivity
+        PRODUCT_NAME: PokeWatchLiveActivity
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: PokeWatch LiveActivity AppStore
+    dependencies:
+      - sdk: ActivityKit.framework
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   # Screenshots on the iPhone Duo (front and unfolded, portrait and landscape); run in CI.
   PokeWatchPhoneUITests:
@@ -112,6 +147,8 @@ targets:
           - "Resources/Phone/**"
           - "Phone/**"
           - "PhoneUITests/**"
+          - "LiveActivity/**"
+          - "LiveActivityExtension/**"
           - "**/*.md"
       # Game sprites imported at build time by Scripts/import_sprites.py (never committed).
       - path: PokeWatch/Resources/ImportedSprites

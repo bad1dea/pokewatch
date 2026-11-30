@@ -11,11 +11,13 @@ default_platform(:ios)
 APP_ID = "ng.khuo.pokewatch".freeze
 WATCH_ID = "ng.khuo.pokewatch.watchkitapp".freeze
 WIDGET_ID = "ng.khuo.pokewatch.watchkitapp.widgets".freeze
+LIVE_ID = "ng.khuo.pokewatch.liveactivity".freeze
 # bundle id => [App ID name, App Store profile name, file written by `setup`, capabilities]
 SIGNED = {
   APP_ID => ["PokeWatch", "PokeWatch AppStore", "profile.mobileprovision", []],
   WATCH_ID => ["PokeWatch Watch App", "PokeWatch Watch AppStore", "profile-watch.mobileprovision", %w[HEALTHKIT]],
-  WIDGET_ID => ["PokeWatch Widgets", "PokeWatch Widgets AppStore", "profile-widgets.mobileprovision", %w[HEALTHKIT]]
+  WIDGET_ID => ["PokeWatch Widgets", "PokeWatch Widgets AppStore", "profile-widgets.mobileprovision", %w[HEALTHKIT]],
+  LIVE_ID => ["PokeWatch Live Activity", "PokeWatch LiveActivity AppStore", "profile-live.mobileprovision", []]
 }.freeze
 
 # A new app has no TestFlight groups; the internal one gets PrivateGallery's internal testers.
@@ -93,7 +95,7 @@ def hand_to_testers(build_number)
 end
 
 platform :ios do
-  # Registers the three bundle ids (HealthKit on the watch app and widgets) and makes their App Store profiles against the certificate with
+  # Registers the four bundle ids (HealthKit on the watch app and widgets) and makes their App Store profiles against the certificate with
   # DIST_CERT_SERIAL. The App Store Connect app record can't be made through the API; this only says whether it exists.
   desc "Register bundle ids and make the App Store profiles"
   lane :setup do

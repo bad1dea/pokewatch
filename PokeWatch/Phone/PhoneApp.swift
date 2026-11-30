@@ -4,6 +4,11 @@ import SwiftUI
 struct PokeWatchPhoneApp: App {
     @State private var model = PhoneModel()
 
+    init() {
+        // Live Activity buttons run here, even when iOS launches the app in the background for them
+        PetActionCenter.handler = { action in await IslandPet.shared.handle(action) }
+    }
+
     var body: some Scene {
         WindowGroup {
             PhoneRoot()
@@ -14,12 +19,19 @@ struct PokeWatchPhoneApp: App {
     }
 }
 
+extension PhoneRoot {
+    func refreshIsland() {
+        IslandPet.shared.refresh(character: model.character, art: model.art, active: scenePhase == .active)
+    }
+}
+
 enum PhoneTab: String, Hashable { case companion, pokedex, faces, watch }
 
 /// Tab bar on narrow screens (Duo front screen, portrait iPhones), sidebar on wide ones
 /// (Duo unfolded, landscape), from iOS 26's adaptive tab view.
 struct PhoneRoot: View {
     @Environment(PhoneModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab: PhoneTab = .companion
 
     var body: some View {
@@ -38,8 +50,14 @@ struct PhoneRoot: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .overlay(alignment: .top) { IslandWalker() }
         .onAppear {
             if let t = model.launch.phoneTab.flatMap(PhoneTab.init(rawValue:)) { tab = t }
+            refreshIsland()
         }
+        .onChange(of: scenePhase) { _, _ in refreshIsland() }
+        .onChange(of: model.settings.characterID) { _, _ in refreshIsland() }
+        .onChange(of: model.settings.spriteStyle) { _, _ in refreshIsland() }
+        .onChange(of: model.settings.shiny) { _, _ in refreshIsland() }
     }
 }

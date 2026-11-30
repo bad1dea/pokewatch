@@ -81,6 +81,10 @@ struct CompanionScreen: View {
                 }
             }
 
+            TitledGroup(title: "Dynamic Island") {
+                IslandSettings()
+            }
+
             TitledGroup(title: "Favourites on the Crown") {
                 FavouritesStrip()
             }
