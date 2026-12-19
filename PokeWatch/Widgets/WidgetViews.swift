@@ -160,7 +160,58 @@ struct StepsWidgetView: View {
     }
 }
 
+/// Each timeline update moves the companion to the position earned by real steps.
+/// The scene also retains the mood and goal when activity data is unavailable.
+struct AdventureWidgetView: View {
+    let entry: CompanionEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(entry.character.name)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(entry.steps.map { "\($0.compactSteps)/\(entry.stepGoal.compactSteps)" } ?? "-- steps")
+                    .font(.caption2.monospacedDigit())
+                    .lineLimit(1)
+                    .widgetAccentable()
+            }
+
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let side = max(1, min(30, geometry.size.height - 6))
+                let progress = entry.stepProgress ?? 0
+                ZStack(alignment: .bottomLeading) {
+                    Capsule()
+                        .fill(.secondary.opacity(0.35))
+                        .frame(height: 3)
+                    Capsule()
+                        .fill(entry.accent)
+                        .frame(width: width * progress, height: 3)
+                        .widgetAccentable()
+                    WidgetSprite(character: entry.character, mood: entry.mood, art: entry.art, side: side)
+                        .frame(width: side, height: side)
+                        .offset(x: max(0, width - side) * progress, y: -5)
+                    if progress >= 1 {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(entry.accent)
+                            .widgetAccentable()
+                            .offset(x: max(0, width - side - 13), y: -side / 2 - 5)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.character.name), \(entry.mood.label), \(entry.steps.map { "\($0) of \(entry.stepGoal) steps" } ?? "Steps unavailable")")
+    }
+}
+
 #Preview("Circular", as: .accessoryCircular) { CompanionWidget() } timeline: { CompanionEntry.placeholder() }
 #Preview("Rectangular", as: .accessoryRectangular) { CompanionWidget() } timeline: { CompanionEntry.placeholder() }
 #Preview("Corner", as: .accessoryCorner) { CompanionWidget() } timeline: { CompanionEntry.placeholder() }
 #Preview("Inline", as: .accessoryInline) { CompanionWidget() } timeline: { CompanionEntry.placeholder() }
+
+#Preview("Adventure", as: .accessoryRectangular) { AdventureWidget() } timeline: { CompanionEntry.placeholder() }

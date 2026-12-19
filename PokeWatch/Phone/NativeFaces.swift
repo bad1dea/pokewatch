@@ -13,6 +13,8 @@ struct NativeFaces: View {
     @State private var installing = false
     @State private var message: String?
     @State private var theme: NativeFaceTheme = .electric
+    @State private var rotatePoses = true
+    @State private var preparing = false
 
     private static let faceType = UTType(filenameExtension: "watchface") ?? .data
 
@@ -50,14 +52,26 @@ struct NativeFaces: View {
                 }
                 Text("\(model.character.name) · \(theme.title)")
                     .font(.headline)
+                Toggle("Change pose on wrist raise", isOn: $rotatePoses)
+                    .font(.subheadline)
+                    .disabled(preparing || installing)
                 HStack {
-                    Button("Add Watch Face", systemImage: "applewatch") {
-                        addPhotoFace()
+                    Button {
+                        prepareFace()
+                    } label: {
+                        if preparing {
+                            HStack {
+                                ProgressView()
+                                Text("Preparing face")
+                            }
+                        } else {
+                            Label("Add Watch Face", systemImage: "applewatch")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     Menu {
                         Button("Add compatibility face", systemImage: "applewatch") {
-                            addPhotoFace(compatibility: true)
+                            prepareFace(compatibility: true)
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -65,12 +79,12 @@ struct NativeFaces: View {
                     }
                     .accessibilityLabel("Watch face options")
                 }
-                .disabled(installing)
+                .disabled(preparing || installing)
 
                 Divider()
                 Text("Modular & shared faces")
                     .font(.headline)
-                Text("On Ultra, choose Modular Ultra; on other models, choose Modular. Add PokéWatch and PokéWatch Steps in the complication editor. Import any shared .watchface file to install it here.")
+                Text("Choose Modular Ultra or Modular and add PokéWatch Adventure in a wide complication slot to see your Pokémon advance with your daily steps. Import shared faces here.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -117,8 +131,8 @@ struct NativeFaces: View {
         }
     }
 
-    private func photoArtwork(theme: NativeFaceTheme) -> some View {
-        PokemonFaceArtwork(character: model.character, art: model.art, accent: model.settings.accent.color, theme: theme)
+    private func photoArtwork(theme: NativeFaceTheme, pose: Int = 0) -> some View {
+        PokemonFaceArtwork(character: model.character, art: model.art, accent: model.settings.accent.color, theme: theme, pose: pose)
     }
 
     private func preview(theme: NativeFaceTheme) -> some View {
@@ -135,12 +149,28 @@ struct NativeFaces: View {
         }
     }
 
-    private func addPhotoFace(compatibility: Bool = false) {
-        guard !installing else { return }
+    private func prepareFace(compatibility: Bool = false) {
+        guard !installing, !preparing else { return }
+        preparing = true
+        Task { @MainActor in
+            await Task.yield()
+            defer { preparing = false }
+            addPhotoFace(compatibility: compatibility)
+        }
+    }
+
+    private func addPhotoFace(compatibility: Bool) {
         let size = CGSize(width: 211, height: 257)
-        let artRenderer = ImageRenderer(content: photoArtwork(theme: theme).frame(width: size.width, height: size.height))
-        artRenderer.scale = 3
-        artRenderer.isOpaque = true
+        let poseCount = rotatePoses ? PokemonFaceArtwork.poseCount : 1
+        let rendered = (0..<poseCount).compactMap { pose -> UIImage? in
+            let renderer = ImageRenderer(content: photoArtwork(theme: theme, pose: pose)
+                .frame(width: size.width, height: size.height))
+            renderer.scale = 3
+            renderer.isOpaque = true
+            return renderer.uiImage
+        }
+        let jpeg = rendered.compactMap { $0.jpegData(compressionQuality: 0.98) }
+        let pixels = rendered.compactMap(\.cgImage)
         let screen = preview(theme: theme)
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: 52))
@@ -151,9 +181,8 @@ struct NativeFaces: View {
             .background(RoundedRectangle(cornerRadius: 64).fill(Color(white: 0.08)))
             .padding(5))
         snapshotRenderer.scale = 3
-        guard let image = artRenderer.uiImage,
-              let pixels = image.cgImage,
-              let jpeg = image.jpegData(compressionQuality: 0.98),
+        guard jpeg.count == poseCount, pixels.count == poseCount,
+              let first = pixels.first,
               let preview = previewRenderer.uiImage?.pngData(),
               let snapshot = snapshotRenderer.uiImage?.pngData() else {
             message = "Could not render the Pokémon face."
@@ -161,12 +190,13 @@ struct NativeFaces: View {
         }
         do {
             let legacy = try NativePhotoFace.legacyArchive(artwork: jpeg, preview: preview, snapshot: snapshot,
-                                                          width: pixels.width, height: pixels.height)
+                                                          width: first.width, height: first.height)
             // Prefer the modern Photos face where supported. Fall back to the
             // original Photos format if ClockKit rejects the modern bundle.
-            if !compatibility, let heic = heicData(pixels),
+            let heic = compatibility ? [] : pixels.compactMap(heicData)
+            if heic.count == poseCount,
                let modern = try? NativePhotoFace.modernArchive(artwork: heic, preview: preview, snapshot: snapshot,
-                                                               width: pixels.width, height: pixels.height) {
+                                                               width: first.width, height: first.height) {
                 let url = try writeTemporaryFace(modern)
                 install(url, temporary: true, fallback: legacy)
             } else {
@@ -263,6 +293,24 @@ private struct PokemonFaceArtwork: View {
     let art: ArtChoice
     let accent: Color
     let theme: NativeFaceTheme
+    let pose: Int
+    static let poseCount = 6
+
+    private static let positions: [CGPoint] = [
+        .zero, CGPoint(x: -0.12, y: -0.06), CGPoint(x: 0.12, y: 0.02),
+        CGPoint(x: -0.08, y: 0.06), CGPoint(x: 0.08, y: -0.08), CGPoint(x: 0, y: 0.04),
+    ]
+
+    private var sprite: CGImage? {
+        if let clip = SpriteLibrary.shared.clip(for: character.id, style: art.style, shiny: art.shiny) {
+            return clip.frame(pose * clip.frameCount / Self.poseCount)
+        }
+        if let still = StillCache.image(id: character.id, style: art.style, shiny: art.shiny) {
+            return still
+        }
+        let expressions: [SpriteExpression] = [.open, .happy, .open, .tired, .happy, .closed]
+        return SpriteRasterizer.shared.image(for: character, expression: expressions[pose])
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -277,14 +325,15 @@ private struct PokemonFaceArtwork: View {
                     LinearGradient(colors: [.black, Color(red: 0.06, green: 0.07, blue: 0.22)],
                                    startPoint: .top, endPoint: .bottom)
                 }
-                if let image = StillCache.image(id: character.id, style: art.style, shiny: art.shiny)
-                    ?? SpriteRasterizer.shared.image(for: character) {
+                if let image = sprite {
                     Image(decorative: image, scale: 1)
                         .resizable()
                         .interpolation(.none)
                         .scaledToFit()
                         .frame(width: side, height: side)
-                        .offset(y: geometry.size.height * 0.11)
+                        .scaleEffect(x: pose == 2 || pose == 4 ? -1 : 1, y: 1)
+                        .offset(x: Self.positions[pose].x * geometry.size.width,
+                                y: (0.11 + Self.positions[pose].y) * geometry.size.height)
                 }
             }
         }

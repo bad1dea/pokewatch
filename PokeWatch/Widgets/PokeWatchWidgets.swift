@@ -9,6 +9,7 @@ struct PokeWatchWidgets: WidgetBundle {
     var body: some Widget {
         CompanionWidget()
         StepsWidget()
+        AdventureWidget()
     }
 }
 
@@ -194,5 +195,20 @@ struct StepsWidget: Widget {
         .configurationDisplayName("PokéWatch Steps")
         .description("Daily step progress with your Pokémon.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner])
+    }
+}
+
+/// A wide companion scene whose sprite advances as the daily step goal fills.
+struct AdventureWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "PokeWatchAdventure", intent: CompanionConfiguration.self,
+                               provider: CompanionProvider()) { entry in
+            AdventureWidgetView(entry: entry)
+                .widgetURL(URL(string: "pokewatch://face"))
+                .containerBackground(.black, for: .widget)
+        }
+        .configurationDisplayName("PokéWatch Adventure")
+        .description("Watch your Pokémon travel as you approach your daily step goal.")
+        .supportedFamilies([.accessoryRectangular])
     }
 }

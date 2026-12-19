@@ -4,9 +4,8 @@ import Foundation
 /// bundle and HEIC image layouts. The original Photos layout remains useful
 /// for compatibility with devices that reject the newer bundle.
 enum NativePhotoFace {
-    static func legacyArchive(artwork: Data, preview: Data, snapshot: Data, width: Int, height: Int) throws -> Data {
-        let id = UUID().uuidString
-        let imageName = "\(id).jpg"
+    static func legacyArchive(artwork: [Data], preview: Data, snapshot: Data, width: Int, height: Int) throws -> Data {
+        guard !artwork.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         // All designs use dark backgrounds, with a light native clock.
         let analysis: [String: Any] = [
             "version": 1,
@@ -15,9 +14,12 @@ enum NativePhotoFace {
             "shadowBrightness": 0.0, "shadowHue": 0.0, "shadowSaturation": 0.0,
             "textBrightness": 1.0, "textHue": 0.0, "textSaturation": 0.0,
         ]
-        let images: [String: Any] = [
-            "version": 1,
-            "imageList": [[
+        var imageList: [[String: Any]] = []
+        var files: [(String, Data)] = []
+        for image in artwork {
+            let id = UUID().uuidString
+            let imageName = "\(id).jpg"
+            imageList.append([
                 "imageURL": imageName,
                 "irisDuration": 0, "irisStillDisplayTime": 0,
                 "irisVideoURL": "", "isIris": false,
@@ -29,8 +31,10 @@ enum NativePhotoFace {
                 "originalCropW": width, "originalCropH": height,
                 "topAnalysis": analysis, "bottomAnalysis": analysis,
                 "leftAnalysis": analysis, "rightAnalysis": analysis,
-            ]],
-        ]
+            ])
+            files.append(("Resources/\(imageName)", image))
+        }
+        let images: [String: Any] = ["version": 1, "imageList": imageList]
         let face: [String: Any] = [
             "version": 4,
             "face type": "photos",
@@ -39,39 +43,41 @@ enum NativePhotoFace {
             "complications": [String: Any](),
         ]
         return try package(face: face, images: images, deviceSize: 2, preview: preview, snapshot: snapshot,
-                           artwork: [("Resources/\(imageName)", artwork)])
+                           artwork: files)
     }
 
-    static func modernArchive(artwork: Data, preview: Data, snapshot: Data, width: Int, height: Int) throws -> Data {
-        let id = UUID().uuidString
+    static func modernArchive(artwork: [Data], preview: Data, snapshot: Data, width: Int, height: Int) throws -> Data {
+        guard !artwork.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         let crop: [String: Any] = [
             "origin": ["x": 0, "y": 0],
             "size": ["width": width, "height": height],
         ]
-        var layouts: [[String: Any]] = []
+        var imageList: [[String: Any]] = []
         var files: [(String, Data)] = []
-        for (scale, suffix) in [(3, "ll"), (2, "mt"), (1, "st"), (0, "xst")] {
-            let timeLayout = ["alignment": 0, "scale": scale]
-            let name = "base_\(suffix)_\(id).heic"
-            layouts.append(timeLayout)
-            layouts.append([
-                "baseImageName": name,
-                "imageAOTBrightness": 0,
-                "originalCrop": crop,
-                "timeLayout": timeLayout,
-                "userEdited": false,
-            ])
-            files.append(("Resources/\(name)", artwork))
-        }
-        let images: [String: Any] = [
-            "version": 2,
-            "imageList": [[
+        for image in artwork {
+            let id = UUID().uuidString
+            var layouts: [[String: Any]] = []
+            for (scale, suffix) in [(3, "ll"), (2, "mt"), (1, "st"), (0, "xst")] {
+                let timeLayout = ["alignment": 0, "scale": scale]
+                let name = "base_\(suffix)_\(id).heic"
+                layouts.append(timeLayout)
+                layouts.append([
+                    "baseImageName": name,
+                    "imageAOTBrightness": 0,
+                    "originalCrop": crop,
+                    "timeLayout": timeLayout,
+                    "userEdited": false,
+                ])
+                files.append(("Resources/\(name)", image))
+            }
+            imageList.append([
                 "layouts": layouts,
                 "localIdentifier": "\(id)/L0/001",
                 "preferredTimeLayout": ["alignment": 0, "scale": 1],
                 "presentationSize": [0, 0],
-            ]],
-        ]
+            ])
+        }
+        let images: [String: Any] = ["version": 2, "imageList": imageList]
         let face: [String: Any] = [
             "version": 4,
             "face type": "bundle",
