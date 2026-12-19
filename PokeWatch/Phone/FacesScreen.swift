@@ -11,6 +11,9 @@ struct FacesScreen: View {
             let cell = (geo.size.width - 32 - spacing * CGFloat(columns - 1)) / CGFloat(columns)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    NativeFaces()
+                    Text("Animated faces")
+                        .font(.title2.bold())
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: spacing), count: columns),
                               spacing: 18) {
                         ForEach(FaceStyle.allCases) { face in
